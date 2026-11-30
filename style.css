@@ -228,3 +228,15 @@ body:has(#app.ov) { padding-bottom: 0; }
 .vcell.off { opacity: .6; }
 .vgrid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 8px; }
 .vgrid .vcell small { text-align: center; line-height: 1.2; font-size: 10px; }
+
+/* 기출 풀기 */
+.gtitle { margin: 0; font-weight: 600; font-size: 14px; color: var(--muted); }
+.gq { flex-shrink: 0; background: #fff; border-radius: 12px; padding: 6px 4px; margin: 0 -10px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.gq img { display: block; width: 100%; height: auto; }
+.gq.big img { width: 160%; max-width: none; }
+.choices { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.choices .btn { font-size: 24px; padding: 10px 0; }
+.choices .btn.ok { background: var(--ok); color: #fff; opacity: 1; }
+.choices .btn.bad { background: var(--bad); color: #fff; opacity: 1; }
+.choices .btn.dim { opacity: .45; }
+#app.ov.wide { max-width: 1000px; }

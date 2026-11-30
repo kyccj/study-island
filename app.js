@@ -31,7 +31,52 @@
   // 잡초 기록 시작점: 처음이거나 3단계 이전 저장이면 오늘부터 깨끗한 섬
   if (!S.island.cleanFrom && !S.island.litter.length && !S.island.newLitter.length) S.island.cleanFrom = today();
   let tab = 'island';
-  let overlay = null; // { kind:'vocab'|'timer', ... }
+  let overlay = null; // { kind:'vocab'|'timer'|'gichul', ... }
+
+  // ───────── 기출 자료: 문제·해설 그림 묶음(gichul.pack). 저작권 자료라 폰 안(IndexedDB)에만 둔다 ─────────
+  const Pack = { head: null, blob: null, base: 0 };
+  function idbStore(mode, fn) {
+    return new Promise((ok, no) => {
+      const r = indexedDB.open('studyIsland', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('files');
+      r.onerror = () => no(r.error);
+      r.onsuccess = () => {
+        const tx = r.result.transaction('files', mode), q = fn(tx.objectStore('files'));
+        tx.oncomplete = () => ok(q && q.result); tx.onerror = () => no(tx.error);
+      };
+    });
+  }
+  async function readPackHead(blob) {
+    const b = new Uint8Array(await blob.slice(0, 10).arrayBuffer());
+    if (new TextDecoder().decode(b.slice(0, 6)) !== 'GCHL1\n') throw new Error('형식');
+    const n = new DataView(b.buffer).getUint32(6, true);
+    return { head: JSON.parse(await blob.slice(10, 10 + n).text()), base: 10 + n };
+  }
+  async function loadPack() {
+    try {
+      const blob = await idbStore('readonly', (st) => st.get('gichul'));
+      if (!blob) return;
+      Object.assign(Pack, await readPackHead(blob), { blob });
+      if (!overlay && (tab === 'today' || tab === 'settings')) render();
+    } catch (e) { /* 자료 없음 */ }
+  }
+  async function importPack(file) {
+    await readPackHead(file);
+    toast('기출 자료를 넣는 중…');
+    await idbStore('readwrite', (st) => st.put(file, 'gichul'));
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+    await loadPack();
+    const ys = Object.keys(Pack.head.sets).map((k) => +k.split('-')[0]);
+    S.settings.yearFrom = Math.min(...ys); S.settings.yearTo = Math.max(...ys); save();
+    toast(`⚡ 기출 ${Object.keys(Pack.head.sets).length}회분을 넣었어요`); render();
+  }
+  const packHas = (y, k) => !!(Pack.head && Pack.head.sets[`${y}-${k}`]);
+  const packAns = (y, k, n) => Pack.head.sets[`${y}-${k}`][n - 1][4];
+  function packQ(y, k, n) {
+    const r = Pack.head.sets[`${y}-${k}`][n - 1];
+    const url = (o, l) => URL.createObjectURL(Pack.blob.slice(Pack.base + o, Pack.base + o + l, 'image/png'));
+    return { ans: r[4], q: url(r[0], r[1]), e: url(r[2], r[3]) };
+  }
 
   // ───────── 알림 ─────────
   function toast(msgs) {
@@ -163,11 +208,22 @@
   function gichulForm(subject, act, extra = '') {
     const { yearFrom, yearTo } = S.settings;
     const done = S.gichul.done[subject] || {};
+    const app = !!Pack.head, ok = (y, k) => !app || packHas(y, k);
     let next = null;
-    for (let y = yearTo; y >= yearFrom && !next; y--) for (let k = 1; k <= 3; k++) if (!done[`${y}-${k}`]) { next = [y, k]; break; }
+    for (let y = yearTo; y >= yearFrom && !next; y--) for (let k = 1; k <= 3; k++) if (!done[`${y}-${k}`] && ok(y, k)) { next = [y, k]; break; }
     next = next || [yearTo, 1];
     const years = []; for (let y = yearTo; y >= yearFrom; y--) years.push(y);
-    return `<div class="form">
+    const sess = S.gichul.sess;
+    if (app && sess && sess.sub === subject) {
+      return `<button class="btn primary wide" data-act="gichulResume">📄 이어서 풀기 · ${sess.y % 100}년 ${sess.k}회 (${sess.picks.length}/20)</button>`;
+    }
+    if (app) {
+      return `<div class="form">
+      <div class="row"><select id="g-year">${years.map((y) => `<option ${y === next[0] ? 'selected' : ''}>${y}</option>`).join('')}</select>
+      <select id="g-round">${[1, 2, 3].map((k) => `<option value="${k}" ${k === next[1] ? 'selected' : ''}>${k}회</option>`).join('')}</select></div>
+      <button class="btn primary" data-act="gichulStart" data-subject="${esc(subject)}">📄 20문제 풀기</button></div>`;
+    }
+    return `<p class="muted">설정에서 기출 자료를 넣으면 앱에서 바로 풀고 채점할 수 있어요.</p><div class="form">
       <div class="row"><select id="g-year">${years.map((y) => `<option ${y === next[0] ? 'selected' : ''}>${y}</option>`).join('')}</select>
       <select id="g-round">${[1, 2, 3].map((k) => `<option value="${k}" ${k === next[1] ? 'selected' : ''}>${k}회</option>`).join('')}</select></div>
       <input id="g-wrong" placeholder="틀린 문제 번호 (예: 3, 7, 15) — 없으면 비우기" inputmode="text">
@@ -176,8 +232,9 @@
 
   function wrongCard(d, due) {
     return `<div class="card"><div class="q-head"><span class="q-icon">🎯</span><h3>기출 오답 다시 풀기 (${due.length})</h3></div>
-      <p class="muted">종이로 다시 풀고 맞았는지 체크. 1→3→7일 뒤에 다시 나오고, 세 번 맞히면 정복.</p>
-      ${due.map((w) => `<div class="row"><span>${esc(w.subject)} ${w.year}-${w.round}회 <b>${w.num}번</b> <small class="muted">${w.stage + 1}/3</small></span>
+      <p class="muted">${due.some((w) => packHas(w.year, w.round)) ? '앱에서 다시 풀면 자동으로 채점돼요.' : '종이로 다시 풀고 맞았는지 체크.'} 1→3→7일 뒤에 다시 나오고, 세 번 맞히면 정복.</p>
+      ${due.some((w) => packHas(w.year, w.round)) ? `<button class="btn primary wide" data-act="gichulReview">📄 앱에서 다시 풀기 (${due.filter((w) => packHas(w.year, w.round)).length})</button>` : ''}
+      ${due.filter((w) => !packHas(w.year, w.round)).map((w) => `<div class="row"><span>${esc(w.subject)} ${w.year}-${w.round}회 <b>${w.num}번</b> <small class="muted">${w.stage + 1}/3</small></span>
         <span><button class="btn sm ok" data-act="wrongRes" data-id="${w.id}" data-ok="1">맞음</button>
         <button class="btn sm bad" data-act="wrongRes" data-id="${w.id}" data-ok="0">틀림</button></span></div>`).join('')}</div>`;
   }
@@ -286,6 +343,12 @@
       <p class="muted">집 루틴 (<code>이름 | 횟수</code>)</p><textarea id="home" rows="4">${esc(st.home.map((h) => `${h.name} | ${h.reps}`).join('\n'))}</textarea>
       <button class="btn" data-act="saveStrength">저장</button></div>
 
+      <div class="card"><h3>📄 기출 문제 자료</h3>
+      ${Pack.head ? (() => { const ks = Object.keys(Pack.head.sets), ys = ks.map((x) => +x.split('-')[0]);
+        return `<p>넣은 자료: <b>${ks.length}회분</b> (${Math.min(...ys)}~${Math.max(...ys)}년) · 과목마다 20문제</p>`; })()
+        : '<p class="muted">컴퓨터에서 만든 <code>gichul.pack</code> 파일을 폰으로 옮긴 뒤 불러오세요. 자료는 이 폰 안에만 저장돼요.</p>'}
+      <label class="btn ${Pack.head ? '' : 'primary'}">${Pack.head ? '다른 자료로 바꾸기' : '자료 파일 불러오기'}<input type="file" id="pack-in" hidden></label></div>
+
       <div class="card"><h3>⚡ 기출 연도 범위</h3>
       <div class="row"><input type="number" id="y-from" value="${s.yearFrom}"><span>~</span><input type="number" id="y-to" value="${s.yearTo}"></div>
       <button class="btn" data-act="saveYears">저장</button></div>
@@ -370,6 +433,66 @@
     }
     overlay = null;
     after(d, msgs);
+  }
+
+  // ───────── 기출 풀기 화면 ─────────
+  function gichulFinish(sub, y, k, nums, score) {
+    const d = today(), rec = C.qRec(S, d, 'gichul');
+    (S.gichul.done[sub] = S.gichul.done[sub] || {})[`${y}-${k}`] = true;
+    if (score != null) ((S.gichul.score = S.gichul.score || {})[sub] = S.gichul.score[sub] || {})[`${y}-${k}`] = score;
+    C.addWrong(S, d, sub, y, k, nums);
+    rec.sets = (rec.sets || 0) + 1;
+    const msgs = C.reward(S, C.R.gichulSet, `${sub} ${y}년 ${k}회${score != null ? ` · ${score}/20` : ''}${nums.length ? ` · 오답 ${nums.length}개 등록` : ''}`);
+    if (rec.sets === 3) msgs.push(...C.reward(S, C.R.gichulYear, '🏆 1년치 정복 보너스'));
+    return msgs;
+  }
+  function openGichul() {
+    const ss = S.gichul.sess; if (!ss || !packHas(ss.y, ss.k)) { delete S.gichul.sess; save(); render(); return; }
+    const off = C.GICHUL_OFF[ss.sub];
+    const items = Array.from({ length: 20 }, (_, j) => ({ y: ss.y, k: ss.k, n: off + j + 1, num: j + 1, sub: ss.sub }));
+    showGichul({ kind: 'gichul', mode: 'set', items, i: ss.picks.length });
+  }
+  function showGichul(o) { overlay = Object.assign(o, { pick: null, cur: null }); gichulLoad(); render(); }
+  function gichulUrls(cur) { const o = overlay; if (o && o.cur) { URL.revokeObjectURL(o.cur.q); URL.revokeObjectURL(o.cur.e); } if (o) o.cur = cur; }
+  function gichulLoad() { const it = overlay.items[overlay.i]; gichulUrls(packQ(it.y, it.k, it.n)); }
+  function gichulView() {
+    const o = overlay, it = o.items[o.i], cur = o.cur, picked = o.pick != null;
+    const title = o.mode === 'set' ? `${it.sub} · ${it.y % 100}년 ${it.k}회 ${it.num}번` : `오답 다시 풀기 · ${it.sub} ${it.y % 100}년 ${it.k}회 ${it.num}번`;
+    const cls = (c) => (!picked ? '' : c === cur.ans ? 'ok' : c === o.pick ? 'bad' : 'dim');
+    return `<div class="ov-top"><button class="btn sm ghost" data-act="closeGichul">✕ 잠깐 쉬기</button><span class="muted">${o.i + 1}/${o.items.length}</span></div>
+      <div class="bar xp"><i style="width:${(o.i / o.items.length) * 100}%"></i></div>
+      <p class="gtitle">${esc(title)}</p>
+      <div class="gq ${o.zoom ? 'big' : ''}" data-act="gZoom"><img src="${cur.q}" alt="문제"></div>
+      <div class="choices">${[1, 2, 3, 4].map((c) => `<button class="btn ${cls(c)}" data-act="gPick" data-c="${c}" ${picked ? 'disabled' : ''}>${'①②③④'[c - 1]}</button>`).join('')}</div>
+      ${picked ? `<div class="vres ${o.pick === cur.ans ? 'ok' : 'bad'}"><b>${o.pick === cur.ans ? '⭕ 정답!' : `❌ 정답은 ${'①②③④'[cur.ans - 1]}`}</b></div>
+        <p class="gtitle">정답 및 해설</p><div class="gq ${o.zoom ? 'big' : ''}" data-act="gZoom"><img src="${cur.e}" alt="해설"></div>
+        <button class="btn primary wide" data-act="gNext">${o.i + 1 < o.items.length ? '다음 문제' : '끝내기'}</button>`
+        : '<p class="muted center">그림을 누르면 크게 보여요 · 폰을 가로로 돌려도 돼요</p>'}`;
+  }
+  function gichulPick(c) {
+    const o = overlay; if (!o || o.pick != null) return;
+    const it = o.items[o.i], ok = c === o.cur.ans, d = today();
+    o.pick = c;
+    if (o.mode === 'set') S.gichul.sess.picks.push(c);
+    else {
+      const w = S.gichul.wrong.find((x) => x.id === it.wid);
+      if (w) {
+        const r = C.resolveWrong(w, d, ok);
+        o.msgs.push(...(r === 'reset' ? [`${it.num}번은 내일 다시 나와요`] : C.reward(S, C.R.wrongItem, r === 'graduated' ? `${it.num}번 정복! 🎯` : `${it.num}번 맞음`)));
+      }
+    }
+    save(); render();
+  }
+  function gichulNext() {
+    const o = overlay; o.i++; o.pick = null;
+    if (o.i < o.items.length) { gichulLoad(); render(); return; }
+    gichulUrls(null); overlay = null;
+    if (o.mode === 'review') return after(today(), o.msgs);
+    const ss = S.gichul.sess; delete S.gichul.sess;
+    const wrong = o.items.filter((it, j) => ss.picks[j] !== packAns(it.y, it.k, it.n));
+    const score = 20 - wrong.length;
+    after(today(), gichulFinish(ss.sub, ss.y, ss.k, wrong.map((it) => it.num), score));
+    if ($('#modal').hidden) modal(`📄 ${ss.y}년 ${ss.k}회 ${ss.sub}`, [`20문제 중 ${score}개 맞았어요${score >= 16 ? ' 🎉' : ''}`, wrong.length ? `틀린 ${wrong.map((it) => it.num).join(', ')}번은 내일부터 다시 나와요.` : '오답 없이 다 맞혔어요!']);
   }
 
   // ───────── 강의 집중 타이머 ─────────
@@ -477,16 +600,25 @@
       after(d, C.reward(S, C.R.toeicReview, '토익 오답 정리'));
     },
     gichulSet: (ds) => {
-      const d = today(), rec = C.qRec(S, d, 'gichul'), sub = ds.subject;
-      const y = +val('g-year'), k = +val('g-round');
       const nums = (val('g-wrong') || '').split(/[\s,]+/).map((x) => parseInt(x, 10)).filter((x) => x >= 1 && x <= 20);
-      (S.gichul.done[sub] = S.gichul.done[sub] || {})[`${y}-${k}`] = true;
-      C.addWrong(S, d, sub, y, k, [...new Set(nums)]);
-      rec.sets = (rec.sets || 0) + 1;
-      const msgs = C.reward(S, C.R.gichulSet, `${sub} ${y}년 ${k}회${nums.length ? ` · 오답 ${nums.length}개 등록` : ''}`);
-      if (rec.sets === 3) msgs.push(...C.reward(S, C.R.gichulYear, '🏆 1년치 정복 보너스'));
-      after(d, msgs);
+      after(today(), gichulFinish(ds.subject, +val('g-year'), +val('g-round'), [...new Set(nums)]));
     },
+    gichulStart: (ds) => {
+      const y = +val('g-year'), k = +val('g-round');
+      if (!packHas(y, k)) return toast(`${y}년 ${k}회는 넣은 자료에 없어요`);
+      S.gichul.sess = { sub: ds.subject, y, k, picks: [] }; save(); openGichul();
+    },
+    gichulResume: () => openGichul(),
+    gichulReview: () => {
+      const items = C.dueWrong(S, today()).filter((w) => packHas(w.year, w.round))
+        .map((w) => ({ y: w.year, k: w.round, n: C.GICHUL_OFF[w.subject] + w.num, num: w.num, sub: w.subject, wid: w.id }));
+      if (!items.length) return;
+      showGichul({ kind: 'gichul', mode: 'review', items, i: 0, msgs: [] });
+    },
+    gPick: (ds) => gichulPick(+ds.c),
+    gNext: () => gichulNext(),
+    gZoom: () => { const y = window.scrollY; overlay.zoom = !overlay.zoom; render(); window.scrollTo(0, y); },
+    closeGichul: () => { gichulUrls(null); overlay = null; save(); render(); },
     strengthMode: (ds) => { S.strength.mode = ds.m; save(); render(); },
     strengthSet: (ds) => {
       const d = today(), rec = C.qRec(S, d, 'strength'); rec.items = rec.items || {};
@@ -591,6 +723,10 @@
   // 버튼을 눌러도 입력창 포커스(=키보드)를 유지
   document.addEventListener('pointerdown', (e) => { if (e.target.closest('[data-keep]')) e.preventDefault(); });
   document.addEventListener('change', (e) => {
+    if (e.target.id === 'pack-in') {
+      const f = e.target.files[0]; if (f) importPack(f).catch(() => toast('기출 자료 파일(gichul.pack)이 아니에요'));
+      return;
+    }
     if (e.target.id !== 'restore') return;
     const f = e.target.files[0]; if (!f) return;
     f.text().then((txt) => {
@@ -887,11 +1023,12 @@
     const app = $('#app'), isl = $('#island');
     if (overlay) {
       isl.hidden = true; window.Island.stop(); $('#tabs').hidden = true;
-      app.hidden = false; app.className = 'ov';
+      app.hidden = false; app.className = overlay.kind === 'gichul' ? 'ov wide' : 'ov';
       if (overlay.kind === 'vocab') {
         if (!$('#vans')) app.innerHTML = vocabShell();
         updateVocab(); $('#vans').focus();
-      } else app.innerHTML = timerOverlay();
+      } else if (overlay.kind === 'gichul') { app.innerHTML = gichulView(); window.scrollTo(0, 0); }
+      else app.innerHTML = timerOverlay();
       return;
     }
     $('#tabs').hidden = false;
@@ -920,7 +1057,7 @@
       if (r !== 'fail') { lockScreen(); startTicking(); }
     }
     window.Island.init($('#cv'), islandHooks);
-    save(); render();
+    save(); render(); loadPack();
     if (msgs.length) modal('📜 섬 소식', msgs);
     arrivals();
     if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -34,6 +34,8 @@
   // ───────── 퀘스트 일정 ─────────
   const SUBJECT_BY_WD = { 1: '전기자기학', 3: '전력공학', 4: '전기기기', 5: '회로이론 및 제어공학' };
   const SUBJECTS = ['전기자기학', '전력공학', '전기기기', '회로이론 및 제어공학'];
+  // 시험지 안에서 과목이 시작하는 번호 - 1 (과목별 20문제, 1~80번)
+  const GICHUL_OFF = { 전기자기학: 0, 전력공학: 20, 전기기기: 40, '회로이론 및 제어공학': 60 };
 
   function questsFor(date) {
     const wd = weekday(date);
@@ -709,7 +711,7 @@
     addLitter, clearLitter, cleanDays, VILLAGERS, V_BY, villagersHere, villagerHelp, talk, FRIEND_GIFT, checkArrivals, extraDigSpots,
     addCatch, lucky, dig, pickMush, dive, DIVE_HP, canSwim, DRESSES, digResult, castLine, landFish, swingNet, FLEE, NET_HIT, sellItem, eatFish, dexCount, STAR_RULES, computeStars, checkStars,
     FRUITS, COST, PLOTS, GROW_DAYS, defaultIsland, treeStage, plant, water, harvest, growTrees, eat, sell, heal,
-    SUBJECTS, SUBJECT_BY_WD, questsFor, isComplete, defaultState, dayRec, qRec,
+    SUBJECTS, GICHUL_OFF, SUBJECT_BY_WD, questsFor, isComplete, defaultState, dayRec, qRec,
     reward, damage, checkAllClear, settle, makeupList, completeMakeup,
     todayVocabDays, buildVocabSession, answerVocab, finishVocab, gradeMeaning, parseVocab, maxVocabDay,
     lectureName, timerTick, timerHide, timerShow, focusMult, BREAK_LIMIT_MS,
