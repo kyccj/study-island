@@ -155,7 +155,7 @@
       if (!hatImg[key2]) { hatImg[key2] = new Image(); hatImg[key2].onload = () => { dressKey = ''; }; hatImg[key2].src = `assets/a/dressw_${o.dress}.png`; }
       const di = hatImg[key2];
       // 줄마다 몸통 가운데 x와 어깨 y(그림 화소): 아래·위·왼쪽·오른쪽·행동
-      const BODY = [[17.5, 32], [17.5, 32], [16, 32], [18.5, 32], [17.5, 32]];
+      const BODY = [[17.5, 31], [17.5, 31], [16, 31], [18.5, 31], [17.5, 31]];
       if (di.width) for (let r = 0; r < 5; r++) for (let col = 0; col < 3; col++) {
         const [cx, ty] = BODY[r], view = r === 1 ? 2 : r === 2 || r === 3 ? 1 : 0, flip = r === 3;
         g.save(); g.translate(col * fw + cx, 0); if (flip) g.scale(-1, 1);

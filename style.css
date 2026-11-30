@@ -240,3 +240,4 @@ body:has(#app.ov) { padding-bottom: 0; }
 .choices .btn.bad { background: var(--bad); color: #fff; opacity: 1; }
 .choices .btn.dim { opacity: .45; }
 #app.ov.wide { max-width: 1000px; }
+.undo { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #2b2550f2; border: 1px solid var(--accent); border-radius: 14px; padding: 8px 12px; margin-bottom: 12px; }

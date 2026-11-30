@@ -126,6 +126,7 @@
     const restOk = S.items.rest > 0 && S.lastRestWeek !== C.weekStart(d) && !r.rest && !r.allClear;
     if (restOk) html += `<button class="btn wide ghost" data-act="useRest">🛌 오늘 휴식권 쓰기 (남은 ${S.items.rest}장)</button>`;
 
+    html += undoBar();
     html += qs.map((q) => questCard(d, q, r)).join('');
 
     const due = C.dueWrong(S, d);
@@ -693,6 +694,46 @@
     reset: () => { if (confirm('정말 모든 기록을 지울까요? 되돌릴 수 없어요.') && confirm('한 번 더 확인: 전부 지웁니다.')) { localStorage.removeItem(KEY); location.reload(); } },
     tab: (ds) => { tab = ds.t; render(); window.scrollTo(0, 0); },
   };
+
+  // ───────── 공부·운동 잘못 누른 것 되돌리기 ─────────
+  // 직접 누르는 기록(점수·완료·세트·몸무게 등)은 누르기 전 공부 기록을 저장해 두고, 되돌리면 기록과 받은 HP·코인·연속일을 되돌린다.
+  const STUDY_KEYS = ['days', 'gichul', 'toeic', 'weights', 'items', 'lastRestWeek'];
+  const UNDO_LABEL = {
+    toeicPart: (ds) => `토익 ${ds.k.toUpperCase()} 완료`, simpleDone: () => '토익 오답 정리 완료', gichulSet: () => '기출 세트 기록',
+    strengthSet: (ds) => `${ds.name} 1세트`, weight: () => '몸무게 기록', church: () => '교회 기록',
+    wrongRes: (ds) => `오답 ${ds.ok === '1' ? '맞음' : '틀림'} 체크`, makeup: () => '일요일 보충', useRest: () => '휴식권 사용',
+  };
+  const undoStack = [];
+  const studySnap = () => JSON.stringify(STUDY_KEYS.map((k) => S[k] ?? null));
+  for (const [act, label] of Object.entries(UNDO_LABEL)) {
+    const f = A[act];
+    A[act] = (ds, el) => {
+      const before = studySnap(), p0 = { ...S.player };
+      f(ds, el);
+      const afterSnap = studySnap();
+      if (afterSnap === before) return; // 취소했거나 아무것도 안 바뀜
+      undoStack.push({ label: label(ds), date: today(), before, after: afterSnap,
+        dhp: S.player.hp - p0.hp, dcoins: S.player.coins - p0.coins, dstreak: S.player.streak - p0.streak, best0: p0.bestStreak });
+      if (undoStack.length > 15) undoStack.shift();
+      render();
+    };
+  }
+  A.undo = () => {
+    const u = undoStack[undoStack.length - 1]; if (!u) return;
+    if (studySnap() !== u.after) { undoStack.length = 0; render(); return toast('그 뒤에 다른 공부 기록이 생겨서 되돌릴 수 없어요'); }
+    undoStack.pop();
+    JSON.parse(u.before).forEach((v, i) => { S[STUDY_KEYS[i]] = v; });
+    const p = S.player;
+    p.hp = Math.max(0, Math.min(C.maxHp(S), p.hp - u.dhp));
+    p.coins = Math.max(0, p.coins - u.dcoins);
+    if (u.dstreak) { p.streak = Math.max(0, p.streak - u.dstreak); p.bestStreak = u.best0; }
+    save(); render(); toast(`↩ ${u.label} 취소${u.dhp ? ` · ❤️ -${u.dhp}` : ''}`);
+  };
+  function undoBar() {
+    const u = undoStack[undoStack.length - 1];
+    if (!u || u.date !== today()) return '';
+    return `<div class="undo"><span>방금: <b>${esc(u.label)}</b></span><button class="btn sm" data-act="undo">↩ 되돌리기</button></div>`;
+  }
 
   function importVocab(replace) {
     const rows = C.parseVocab(val('vocab-in') || '');
