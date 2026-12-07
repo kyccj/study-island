@@ -32,14 +32,11 @@ t('목요일 과목', () => assert.strictEqual(C.questsFor('2026-11-26').find((q
 
 // 정산
 t('첫 실행은 벌칙 없음', () => { const S = C.defaultState(); assert.deepStrictEqual(C.settle(S, '2026-11-25'), []); assert.strictEqual(S.player.hp, 100); });
-t('하루 다 놓치면 퀘스트 수×10 감소', () => {
+t('하루 다 놓치면 HP는 그대로, 잡초가 놓친 수만큼', () => {
   const S = C.defaultState(); S.lastSettled = '2026-11-22';
   C.settle(S, '2026-11-24'); // 월요일 5개 놓침
-  assert.strictEqual(S.player.hp, 50); assert.deepStrictEqual(S.days['2026-11-23'].missed.length, 5);
-});
-t('HP는 0 아래로 안 내려감', () => {
-  const S = C.defaultState(); S.lastSettled = '2026-11-22'; S.player.hp = 30;
-  C.settle(S, '2026-11-24'); assert.strictEqual(S.player.hp, 0);
+  assert.strictEqual(S.player.hp, 100); assert.deepStrictEqual(S.days['2026-11-23'].missed.length, 5);
+  assert.strictEqual(S.island.newLitter.length, 5); assert.strictEqual(S.player.streak, 0);
 });
 t('휴식권 쓴 날은 벌칙 없음', () => {
   const S = C.defaultState(); S.lastSettled = '2026-11-22'; C.dayRec(S, '2026-11-23').rest = true;
@@ -66,7 +63,7 @@ t('일요일 보충 목록과 환급', () => {
   const list = C.makeupList(S, '2026-11-29');
   assert.ok(list.length > 0 && list.every((x) => x.date >= '2026-11-23'));
   S.player.hp = 20; C.completeMakeup(S, list[0].date, list[0].id, C.R.weight, 'x');
-  assert.strictEqual(S.player.hp, 20 + 10 + 8); // 환급 10 + 5×1.5 assert.strictEqual(C.makeupList(S, '2026-11-29').length, list.length - 1);
+  assert.strictEqual(S.player.hp, 20 + 8); // 5×1.5 assert.strictEqual(C.makeupList(S, '2026-11-29').length, list.length - 1);
   assert.deepStrictEqual(C.makeupList(S, '2026-11-28'), []); // 토요일엔 없음
 });
 

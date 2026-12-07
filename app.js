@@ -134,7 +134,7 @@
 
     const mk = C.makeupList(S, d);
     if (mk.length) {
-      html += `<div class="card makeup"><h3>🩹 일요일 보충</h3><p class="muted">이번 주에 놓친 퀘스트를 하면 HP +10 환급, 보상 1.5배</p>
+      html += `<div class="card makeup"><h3>🩹 일요일 보충</h3><p class="muted">이번 주에 놓친 퀘스트를 하면 보상 1.5배</p>
         ${mk.map((m) => `<div class="row"><span>${m.icon} ${C.WD[C.weekday(m.date)]} · ${esc(m.title)}</span>
           <button class="btn sm" data-act="makeup" data-date="${m.date}" data-id="${m.id}">보충</button></div>`).join('')}</div>`;
     }

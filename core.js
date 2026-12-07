@@ -31,8 +31,8 @@
   // 새 퀘스트는 시작한 날부터만 센다(그 전 날을 놓친 걸로 치지 않게)
   const DUO_FROM = '2026-12-07', WAKE_FROM = '2026-12-08';
   const WAKE_GRACE_MIN = 30; // 기상 시각 + 30분까지 미션을 끝내야 해요
-  const WEED_HP = 3;          // 잡초 하나 뽑는 데 드는 HP
-  const MISS_HP = 10, ALLCLEAR_HP = 5, CHURCH_HP = 15, MAKEUP_HP = 10, MAKEUP_MULT = 1.5;
+  const WEED_HP = 10;          // 잡초 하나 뽑는 데 드는 HP
+  const ALLCLEAR_HP = 5, CHURCH_HP = 15, MAKEUP_MULT = 1.5;
   const STREAK_BONUS = 50; // 7일 연속마다 코인
   const BASE_MAX_HP = 150;
   const maxHp = (S) => BASE_MAX_HP + ((S.island && S.island.maxHpBonus) || 0);
@@ -143,10 +143,8 @@
         const missed = questsFor(d).filter((q) => q.required && !isComplete(q.id, r.q[q.id]));
         r.missed = missed.map((q) => q.id);
         if (missed.length) {
-          const loss = MISS_HP * missed.length;
-          out.push(`${d}(${WD[weekday(d)]}) 놓친 퀘스트 ${missed.length}개: ${missed.map((q) => q.title).join(', ')} → HP -${loss}, 잡초 ${missed.length}개가 자랐어요`);
+          out.push(`${d}(${WD[weekday(d)]}) 놓친 퀘스트 ${missed.length}개: ${missed.map((q) => q.title).join(', ')} → 잡초 ${missed.length}개가 자랐어요 (뽑을 때 하나에 ❤️${WEED_HP})`);
           S.player.streak = 0;
-          damage(S, loss);
           addLitter(S, missed.length, d);
         }
       }
@@ -177,8 +175,7 @@
     r.madeUp = r.madeUp || [];
     if (r.madeUp.includes(id)) return [];
     r.madeUp.push(id);
-    heal(S, MAKEUP_HP);
-    return [`🩹 보충 완료: HP +${MAKEUP_HP} 환급`, ...reward(S, base, `보충 · ${why}`, MAKEUP_MULT)];
+    return [`🩹 보충 완료`, ...reward(S, base, `보충 · ${why}`, MAKEUP_MULT)];
   }
 
   // ───────── 영단어 ─────────
@@ -717,7 +714,7 @@
 
   G.Core = {
     DAY_SHIFT_H, ymd, parseYmd, addDays, gameDate, weekday, weekStart, WD,
-    R, maxHp, MISS_HP, WEED_HP, WAKE_GRACE_MIN, CHURCH_HP, BASE_MAX_HP,
+    R, maxHp, WEED_HP, WAKE_GRACE_MIN, CHURCH_HP, BASE_MAX_HP,
     TOOLS, TIER_NAME, TOOL_PRICE, TOOL_INFO, tier, cost, buyTool, waterAll, fleeChance, TOPS, BOTTOMS, HATS, CLOTHES, wardrobe, owns, wear, shopToday, buySeed, buyClothes,
     addLitter, clearLitter, cleanDays, VILLAGERS, V_BY, villagersHere, villagerHelp, talk, FRIEND_GIFT, checkArrivals, extraDigSpots,
     addCatch, lucky, dig, pickMush, dive, DIVE_HP, canSwim, DRESSES, digResult, castLine, landFish, swingNet, FLEE, NET_HIT, sellItem, eatFish, dexCount, STAR_RULES, computeStars, checkStars,
