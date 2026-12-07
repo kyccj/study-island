@@ -144,10 +144,15 @@
   function questCard(d, q, r) {
     const rec = r.q[q.id] || {};
     const done = C.isComplete(q.id, rec);
-    const GAIN = { vocab: '+30', toeicSet: '각 +20', toeicReview: '+15', lecture: '+30', gichul: '세트 +20', strength: '동작 +5', weight: '+5', church: '+15' };
+    const GAIN = { wake: '+20', duo: '+15', vocab: '+30', toeicSet: '각 +20', toeicReview: '+15', lecture: '+30', gichul: '세트 +20', strength: '동작 +5', weight: '+5', church: '+15' };
     const head = `<div class="q-head"><span class="q-icon">${q.icon}</span><h3>${esc(q.title)}</h3>${done ? '<span class="check">✓</span>' : `<span class="gain">❤️ ${GAIN[q.id]}</span>`}</div>`;
     let body = '';
     switch (q.id) {
+      case 'wake': body = wakeBody(rec, done); break;
+      case 'duo':
+        body = done ? '<p class="muted">오늘 듀오링고 끝!</p>'
+          : `<p class="muted">듀오링고 앱에서 오늘 레슨을 끝내고 눌러요</p><button class="btn primary" data-act="duoDone">🦉 듀오링고 완료</button>`;
+        break;
       case 'vocab': {
         const days = C.todayVocabDays(S);
         const sess = rec.session;
@@ -344,6 +349,10 @@
       <p class="muted">집 루틴 (<code>이름 | 횟수</code>)</p><textarea id="home" rows="4">${esc(st.home.map((h) => `${h.name} | ${h.reps}`).join('\n'))}</textarea>
       <button class="btn" data-act="saveStrength">저장</button></div>
 
+      <div class="card"><h3>⏰ 기상 시각</h3>
+      <p class="muted">이 시각부터 ${C.WAKE_GRACE_MIN}분 안에 기상 미션을 끝내야 해요(일찍 해도 돼요).</p>
+      <div class="row"><input type="time" id="wake-at" value="${esc(S.settings.wakeAt || '08:00')}"><button class="btn" data-act="saveWake">저장</button></div></div>
+
       <div class="card"><h3>📄 기출 문제 자료</h3>
       ${Pack.head ? (() => { const ks = Object.keys(Pack.head.sets), ys = ks.map((x) => +x.split('-')[0]);
         return `<p>넣은 자료: <b>${ks.length}회분</b> (${Math.min(...ys)}~${Math.max(...ys)}년) · 과목마다 20문제</p>`; })()
@@ -434,6 +443,74 @@
     }
     overlay = null;
     after(d, msgs);
+  }
+
+  // ───────── 아침 기상 미션 ─────────
+  const hm = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const nowMin = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
+  const fmtHM = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  const WALK_STEPS = 60;
+  // 오늘의 미션: 날짜마다 하늘 사진 / 걷기를 번갈아. '다른 미션'을 누르면 바뀜
+  function wakeKind() {
+    const d = today(), base = (+d.slice(8, 10)) % 2 ? 'sky' : 'walk';
+    return S.wakeSwap === d ? (base === 'sky' ? 'walk' : 'sky') : base;
+  }
+  function wakeBody(rec, done) {
+    const dl = hm(S.settings.wakeAt || '08:00') + C.WAKE_GRACE_MIN;
+    if (done) return `<div class="wake-done">${rec.thumb ? `<img src="${rec.thumb}" alt="하늘">` : ''}<p>${esc(rec.at)} 기상 성공! ${rec.kind === 'sky' ? '☁️ 하늘 사진' : `🚶 ${WALK_STEPS}걸음`}</p></div>`;
+    if (nowMin() > dl) return `<p class="muted">오늘은 ${fmtHM(dl)}까지 못 했어요. 내일 ${esc(S.settings.wakeAt || '08:00')}에 다시 도전!</p>`;
+    const k = wakeKind();
+    const left = `<p class="muted">${fmtHM(dl)}까지 · 일어나서 바로 해요</p>`;
+    if (k === 'sky') return `${left}<p><b>☁️ 밖(또는 창문)에서 하늘 사진 찍기</b><br><small class="muted">화면 위쪽이 하늘로 차게 지금 찍어야 통과해요</small></p>
+      <input type="file" id="wake-photo" accept="image/*" capture="environment" hidden>
+      <button class="btn primary" data-act="wakeSky">📷 하늘 찍기</button> <button class="btn ghost sm" data-act="wakeSwap">다른 미션</button>`;
+    return `${left}<p><b>🚶 폰을 들고 ${WALK_STEPS}걸음 걷기</b><br><small class="muted">밖이나 집 안을 걸으면 폰이 걸음을 세요</small></p>
+      ${walk ? `<div class="bar xp"><i id="walk-bar" style="width:${(walk.n / WALK_STEPS) * 100}%"></i><em id="walk-n">${walk.n}/${WALK_STEPS}</em></div><button class="btn ghost" data-act="wakeStopWalk">그만</button>`
+        : `<button class="btn primary" data-act="wakeWalk">🚶 걷기 시작</button> <button class="btn ghost sm" data-act="wakeSwap">다른 미션</button>`}`;
+  }
+  async function checkSky(file) {
+    if (Date.now() - file.lastModified > 10 * 60e3) return { err: '방금 찍은 사진이 아니에요. 카메라로 지금 하늘을 찍어 주세요.' };
+    const bmp = await createImageBitmap(file);
+    const W = 64, H = Math.max(1, Math.round((64 * bmp.height) / bmp.width));
+    const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.drawImage(bmp, 0, 0, W, H);
+    const a = g.getImageData(0, 0, W, Math.max(1, Math.round(H * 0.4))).data; // 위쪽 40%
+    let lum = 0, edge = 0, n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const l = 0.3 * a[i] + 0.59 * a[i + 1] + 0.11 * a[i + 2]; lum += l; n++;
+      if (i % (W * 4) !== 0) { const p = 0.3 * a[i - 4] + 0.59 * a[i - 3] + 0.11 * a[i - 2]; edge += Math.abs(l - p); }
+    }
+    lum /= n; edge /= n;
+    if (lum < 60) return { err: '너무 어두워요. 밖이나 창가에서 하늘을 찍어 주세요.' };
+    if (edge > 14) return { err: '하늘이 잘 안 보여요. 하늘이 화면 위쪽을 채우게 찍어 주세요.' };
+    const t = document.createElement('canvas'); t.width = 96; t.height = Math.round((96 * bmp.height) / bmp.width);
+    t.getContext('2d').drawImage(bmp, 0, 0, t.width, t.height);
+    return { thumb: t.toDataURL('image/jpeg', 0.6) };
+  }
+  let walk = null;
+  function onMotion(e) {
+    const a = e.accelerationIncludingGravity; if (!a || a.x == null) return;
+    const m = Math.hypot(a.x, a.y, a.z);
+    walk.avg = walk.avg * 0.92 + m * 0.08;
+    if (m > walk.avg + 2 && e.timeStamp - walk.last > 330) {
+      walk.n++; walk.last = e.timeStamp;
+      const nEl = $('#walk-n'), bar = $('#walk-bar');
+      if (nEl) nEl.textContent = `${walk.n}/${WALK_STEPS}`; if (bar) bar.style.width = `${(walk.n / WALK_STEPS) * 100}%`;
+      if (walk.n >= WALK_STEPS) { stopWalk(true); finishWake('walk'); }
+    }
+  }
+  async function startWalk() {
+    if (typeof DeviceMotionEvent === 'undefined') return toast('이 기기는 걸음을 셀 수 없어요. 하늘 사진으로 해 주세요.');
+    if (DeviceMotionEvent.requestPermission) { try { if ((await DeviceMotionEvent.requestPermission()) !== 'granted') return toast('움직임 권한이 필요해요'); } catch (e) { return; } }
+    walk = { n: 0, last: 0, avg: 9.8 }; window.addEventListener('devicemotion', onMotion); render();
+    setTimeout(() => { if (walk && walk.n === 0) toast('걸음이 안 잡혀요. 폰을 손에 들고 걸어 보세요.'); }, 8000);
+  }
+  function stopWalk(quiet) { window.removeEventListener('devicemotion', onMotion); walk = null; if (!quiet) render(); }
+  function finishWake(kind, thumb) {
+    const d = today(), rec = C.qRec(S, d, 'wake'); if (rec.done) return;
+    const dl = hm(S.settings.wakeAt || '08:00') + C.WAKE_GRACE_MIN, at = nowMin();
+    if (at > dl) { toast(`${fmtHM(dl)}이 지나서 오늘은 인정이 안 돼요`); return render(); }
+    Object.assign(rec, { done: true, at: fmtHM(at), kind, thumb: thumb || null });
+    after(d, C.reward(S, C.R.wake, `⏰ ${fmtHM(at)} 기상 미션 성공`));
   }
 
   // ───────── 기출 풀기 화면 ─────────
@@ -596,6 +673,15 @@
       S.toeic.records.push({ date: d, part: ds.k, score });
       after(d, C.reward(S, C.R.toeicPart, `토익 ${ds.k.toUpperCase()}${score != null ? ` ${score}/100` : ''}`));
     },
+    duoDone: () => {
+      const d = today(); C.qRec(S, d, 'duo').done = true;
+      after(d, C.reward(S, C.R.duo, '듀오링고'));
+    },
+    wakeSky: () => { const i = $('#wake-photo'); if (i) i.click(); },
+    wakeWalk: () => startWalk(),
+    wakeStopWalk: () => stopWalk(),
+    wakeSwap: () => { S.wakeSwap = today(); save(); render(); },
+    saveWake: () => { const v = val('wake-at'); if (/^\d\d:\d\d$/.test(v)) { S.settings.wakeAt = v; save(); toast('저장했어요'); render(); } },
     simpleDone: (ds) => {
       const d = today(); C.qRec(S, d, ds.id).done = true;
       after(d, C.reward(S, C.R.toeicReview, '토익 오답 정리'));
@@ -644,7 +730,7 @@
       const titleOf = C.questsFor(ds.date).find((q) => q.id === ds.id);
       if (ds.id === 'vocab') return openVocab(mk);
       if (ds.id === 'lecture') return openTimer(mk);
-      const base = { toeicSet: C.R.toeicPart, toeicReview: C.R.toeicReview, gichul: C.R.gichulSet, strength: C.R.strengthItem * 3, weight: C.R.weight }[ds.id];
+      const base = { duo: C.R.duo, wake: C.R.wake, toeicSet: C.R.toeicPart, toeicReview: C.R.toeicReview, gichul: C.R.gichulSet, strength: C.R.strengthItem * 3, weight: C.R.weight }[ds.id];
       if (!confirm(`${C.WD[C.weekday(ds.date)]}요일 '${titleOf.title}'를 지금 했나요?`)) return;
       after(today(), C.completeMakeup(S, ds.date, ds.id, base, titleOf.title));
     },
@@ -699,7 +785,7 @@
   // 직접 누르는 기록(점수·완료·세트·몸무게 등)은 누르기 전 공부 기록을 저장해 두고, 되돌리면 기록과 받은 HP·코인·연속일을 되돌린다.
   const STUDY_KEYS = ['days', 'gichul', 'toeic', 'weights', 'items', 'lastRestWeek'];
   const UNDO_LABEL = {
-    toeicPart: (ds) => `토익 ${ds.k.toUpperCase()} 완료`, simpleDone: () => '토익 오답 정리 완료', gichulSet: () => '기출 세트 기록',
+    duoDone: () => '듀오링고 완료', toeicPart: (ds) => `토익 ${ds.k.toUpperCase()} 완료`, simpleDone: () => '토익 오답 정리 완료', gichulSet: () => '기출 세트 기록',
     strengthSet: (ds) => `${ds.name} 1세트`, weight: () => '몸무게 기록', church: () => '교회 기록',
     wrongRes: (ds) => `오답 ${ds.ok === '1' ? '맞음' : '틀림'} 체크`, makeup: () => '일요일 보충', useRest: () => '휴식권 사용',
   };
@@ -764,6 +850,11 @@
   // 버튼을 눌러도 입력창 포커스(=키보드)를 유지
   document.addEventListener('pointerdown', (e) => { if (e.target.closest('[data-keep]')) e.preventDefault(); });
   document.addEventListener('change', (e) => {
+    if (e.target.id === 'wake-photo') {
+      const f = e.target.files[0]; e.target.value = '';
+      if (f) checkSky(f).then((r) => (r.err ? modal('☁️ 다시 찍어 주세요', [r.err]) : finishWake('sky', r.thumb))).catch(() => toast('사진을 읽을 수 없어요'));
+      return;
+    }
     if (e.target.id === 'pack-in') {
       const f = e.target.files[0]; if (f) importPack(f).catch(() => toast('기출 자료 파일(gichul.pack)이 아니에요'));
       return;
@@ -1008,9 +1099,11 @@
       afterCatch();
     },
     clearLitter: (idx, x, y) => {
-      const r = C.clearLitter(S, idx, today()); if (r.err) return;
+      const r = C.clearLitter(S, idx, today());
+      if (r.err) { window.Island.floatText(r.err, '#ffd0d0', [x, y - 10]); return; }
       window.Island.sparkle(x, y, 10);
-      window.Island.floatText(r.kind === 'can' ? '쓰레기 치웠어요!' : '잡초 뽑았어요!', '#d8ffd0', [x, y - 10]);
+      window.Island.floatText(r.kind === 'can' ? `쓰레기 치웠어요! ❤️-${C.WEED_HP}` : `잡초 뽑았어요! ❤️-${C.WEED_HP}`, '#d8ffd0', [x, y - 10]);
+      renderHud();
       if (!S.island.litter.length) toast('✨ 섬이 깨끗해졌어요! 7일 동안 유지하면 ★3 조건 달성');
       save(); afterCatch();
     },

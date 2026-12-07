@@ -203,12 +203,14 @@ t('옷: 사고 입기, 없는 옷은 못 입음, 상점은 날짜마다 같음',
   assert.deepStrictEqual(C.shopToday('2026-11-27'), C.shopToday('2026-11-27'));
   assert.strictEqual(C.shopToday('2026-11-27').seeds.length, 2);
 });
-t('잡초: 놓친 날 생기고, 다 치우면 7일 뒤 ★3 조건', () => {
-  const S = C.defaultState(); S.island.cleanFrom = '2026-11-01';
+t('잡초: 놓친 퀘스트 수만큼 자라고, HP로 뽑고, 다 치우면 7일 뒤 ★3 조건', () => {
+  const S = C.defaultState(); S.island.cleanFrom = '2026-11-01'; S.player.hp = 100;
   assert.strictEqual(C.cleanDays(S, '2026-11-10'), 9);
-  C.addLitter(S, 2, '2026-11-10'); assert.strictEqual(S.island.newLitter.length, 5); assert.strictEqual(C.cleanDays(S, '2026-11-20'), 0);
+  C.addLitter(S, 2, '2026-11-10'); assert.deepStrictEqual(S.island.newLitter, ['weeds', 'weeds']); assert.strictEqual(C.cleanDays(S, '2026-11-20'), 0);
   S.island.litter = S.island.newLitter.map((k, i) => ({ k, x: i, y: 1 })); S.island.newLitter = [];
+  S.player.hp = C.WEED_HP - 1; assert.ok(C.clearLitter(S, 0, '2026-11-11').err); S.player.hp = 100;
   while (S.island.litter.length) C.clearLitter(S, 0, '2026-11-11');
+  assert.strictEqual(S.player.hp, 100 - 2 * C.WEED_HP);
   assert.strictEqual(S.island.cleanFrom, '2026-11-11'); assert.strictEqual(C.cleanDays(S, '2026-11-18'), 7);
 });
 t('금 물뿌리개: 한 번에 모든 나무', () => {
@@ -259,6 +261,18 @@ t('원피스·잠수복: 잠수복은 ★2부터 헤엄, 잠수는 HP 5', () => 
   assert.ok(C.dive(S, 'd', 'k').err);
   assert.ok(C.sellItem(S, 'sea', r.id).ok);
   assert.strictEqual(C.shopToday('2026-11-29').dress.length, 1); assert.ok(!C.shopToday('2026-11-29').dress[0].swim);
+});
+t('놓친 날: 나무는 그대로 자라고 잡초가 놓친 수만큼', () => {
+  const S = C.defaultState(); S.lastSettled = '2026-11-23'; S.player.hp = 100; C.plant(S, 2, 'lemon', '2026-11-24'); C.water(S, 2, '2026-11-24');
+  C.settle(S, '2026-11-25');
+  assert.strictEqual(S.island.trees[2].g, 1);
+  assert.strictEqual(S.island.newLitter.length, S.days['2026-11-24'].missed.length);
+});
+t('듀오링고는 12/7부터, 기상 미션은 12/8부터 퀘스트', () => {
+  const ids = (d) => C.questsFor(d).map((q) => q.id);
+  assert.ok(!ids('2026-12-06').includes('duo')); assert.ok(ids('2026-12-07').includes('duo'));
+  assert.ok(!ids('2026-12-07').includes('wake')); assert.strictEqual(ids('2026-12-08')[0], 'wake');
+  assert.ok(C.isComplete('wake', { done: true })); assert.ok(!C.isComplete('duo', {}));
 });
 console.log(fails ? `\n${fails}개 실패` : '\n전부 통과');
 process.exit(fails ? 1 : 0);

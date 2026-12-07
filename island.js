@@ -120,9 +120,16 @@
   function rgb2h(r, g, b) { const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 510, d = (mx - mn) / 255; if (!d) return [0, 0, l]; const s = d / (1 - Math.abs(2 * l - 1)); let h = mx === r ? ((g - b) / (mx - mn)) % 6 : mx === g ? (b - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4; return [(h * 60 + 360) % 360, s, l]; }
   const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
   function dressSheet(S) {
-    const o = S.island.outfit || {}, k = JSON.stringify(o) + (o.hat && hatImg[o.hat] && hatImg[o.hat].width ? 1 : 0) + (o.dress && hatImg['dress_' + o.dress] && hatImg['dress_' + o.dress].width ? 2 : 0);
+    const o = S.island.outfit || {}, k = JSON.stringify(o) + (o.hat && hatImg[o.hat] && hatImg[o.hat].width ? 1 : 0) + (o.dress && hatImg['body_' + o.dress] && hatImg['body_' + o.dress].width ? 2 : 0);
     if (dressed && k === dressKey) return dressed;
-    const src = IMG.player; if (!src || !src.width) return null;
+    // 원피스: 셔츠·바지 자리를 원피스로 칠한 몸 그림(tools/dress_body.py)을 바탕으로 쓴다
+    let src = IMG.player;
+    if (o.dress) {
+      const kb = 'body_' + o.dress;
+      if (!hatImg[kb]) { hatImg[kb] = new Image(); hatImg[kb].onload = () => { dressKey = ''; }; hatImg[kb].src = `assets/a/player_d_${o.dress}.png`; }
+      if (hatImg[kb].width) src = hatImg[kb];
+    }
+    if (!src || !src.width) return null;
     const fw = src.width / 3, fh = src.height / 5, c = document.createElement('canvas'); c.width = src.width; c.height = (fh + HEAD) * 5;
     const g = c.getContext('2d');
     for (let r = 0; r < 5; r++) g.drawImage(src, 0, r * fh, src.width, fh, 0, r * (fh + HEAD) + HEAD, src.width, fh);
@@ -137,7 +144,7 @@
         headInfo.push({ top: ty, cx: n ? sx / n : fw / 2 });
       }
     }
-    if ((top && top.id !== 'basic') || (bot && bot.id !== 'basic')) {
+    if (!o.dress && ((top && top.id !== 'basic') || (bot && bot.id !== 'basic'))) {
       const tc = top && hex(top.c), bc = bot && hex(bot.c);
       for (let i = 0; i < a.length; i += 4) {
         if (!a[i + 3]) continue;
@@ -149,18 +156,6 @@
         const kk = Math.min(1.15, l / base); a[i] = Math.min(255, t[0] * kk); a[i + 1] = Math.min(255, t[1] * kk); a[i + 2] = Math.min(255, t[2] * kk);
       }
       g.putImageData(im, 0, 0);
-    }
-    if (o.dress) {
-      const key2 = 'dress_' + o.dress;
-      if (!hatImg[key2]) { hatImg[key2] = new Image(); hatImg[key2].onload = () => { dressKey = ''; }; hatImg[key2].src = `assets/a/dressw_${o.dress}.png`; }
-      const di = hatImg[key2];
-      // 줄마다 몸통 가운데 x와 어깨 y(그림 화소): 아래·위·왼쪽·오른쪽·행동
-      const BODY = [[17.5, 31], [17.5, 31], [16, 31], [18.5, 31], [17.5, 31]];
-      if (di.width) for (let r = 0; r < 5; r++) for (let col = 0; col < 3; col++) {
-        const [cx, ty] = BODY[r], view = r === 1 ? 2 : r === 2 || r === 3 ? 1 : 0, flip = r === 3;
-        g.save(); g.translate(col * fw + cx, 0); if (flip) g.scale(-1, 1);
-        g.drawImage(di, view * 24, 0, 24, 20, -12, r * (fh + HEAD) + HEAD + ty, 24, 20); g.restore();
-      }
     }
     if (o.hat) {
       if (!hatImg[o.hat]) { hatImg[o.hat] = new Image(); hatImg[o.hat].onload = () => { dressKey = ''; }; hatImg[o.hat].src = `assets/a/hatw_${o.hat}.png`; }
